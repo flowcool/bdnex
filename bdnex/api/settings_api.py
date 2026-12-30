@@ -29,7 +29,8 @@ HIDDEN = SECRET_KEYS  # secrets: never sent to the page
 # a secret that can be typed on the page all the same: it goes in, and only "there is one" comes out. (The others open this server or are sent to an address you write: file only.)
 WRITE_ONLY = {"ai.api_key"}
 # where the volumes are, and where the Komga login is sent: set in the file, not from the page (a changed `komga.url` would send the key to another host)
-FIXED = {"collection_path", "library", "komga.url"}
+# Only the operator can declare that the proxy protects the server, in the configuration file.
+FIXED = {"collection_path", "library", "komga.url", "api.external_auth"}
 
 
 def _kind(annotation: Any) -> tuple[str, list, bool]:

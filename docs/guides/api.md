@@ -47,7 +47,7 @@ The import task can also be told to touch no file
 Changes are off until you turn them on, with `api.allow_changes: true` in the configuration or `--allow-changes` for one
 run. When they are on:
 
-- the **login** (password or token) is required for every change as soon as one is set, and `bdnex serve` refuses a network address without one;
+- the **login** (password or token) is required for every change as soon as one is set;
 - a change must carry an `X-Requested-With: bdnex` header and may not come from another site (the `Origin` must be the
   page's own address), so a web page you happen to visit cannot drive your local server;
 - tasks are a fixed list with checked options: queries are plain terms (never flags), and folders must be inside your
@@ -71,9 +71,9 @@ A few routes still answer **409 "a task is running"** because they cannot wait: 
 | `--password-env` | `BDNEX_PASSWORD` | the environment variable that holds the page's password (else `api.password`); the user name is `$BDNEX_USER` or `api.username` |
 | `--allow-changes` | `api.allow_changes` (`false`) | let the page run tasks and answer reviews |
 
-The server listens on this machine only. To reach it from another one (a phone, a NAS), give an address such as
-`--host 0.0.0.0` **and a password or a token**: without one bdnex refuses to start, because the API shows your file
-paths. With a **password** (`api.password`, or `BDNEX_PASSWORD` in the environment, with the user name `api.username`) the
+The server listens on this machine only by default. To reach it from another one (a phone, a NAS), give an address such as
+`--host 0.0.0.0` **and a password or a token**: without one bdnex refuses to start, unless you explicitly enable external
+authentication (see below). The API shows your file paths. With a **password** (`api.password`, or `BDNEX_PASSWORD` in the environment, with the user name `api.username`) the
 page shows a **login form** (and a *Log out* line in the menu at the top right), which works on a phone and with a password manager. A successful login
 sets a session cookie (HttpOnly, SameSite=Strict, Secure over HTTPS) that lasts `api.session_hours` (a week by default) when you tick **Remember me** on the login form (without it, the cookie goes when the browser closes and the session ends after 12 hours; a script that posts `/api/login` without `remember` gets the long one) and
 ends at once when you log out; a restart of the server (or of the Docker container) does not: the sessions are kept, as hashes, in `<library>.sessions.json` beside the library (a volume in Docker; delete the file to log everybody out). Scripts send the same login as HTTP Basic
@@ -92,6 +92,18 @@ policy (the page loads nothing from elsewhere), and a request body over 1 MB is 
 `/healthz` needs no login and shows nothing of the library, for a container's health check. There is no encryption
 (HTTP Basic sends the password as it is): put a reverse proxy with HTTPS in front of it if it leaves your home network.
 To run it in a container, see [Docker](docker.md).
+
+### External authentication
+
+If your reverse proxy authenticates every request, you can set `api.external_auth: true` in the configuration file (off by default).
+To listen on a network address without a bdnex password or token, you must also set `api.behind_proxy: true` and a non-empty
+`api.allowed_hosts`. Any password or token you do set is still required as before. The Settings page cannot change `api.external_auth`.
+
+**Anyone who can reach the bdnex port directly has full access when no password or token is set.** Restrict the port to the
+authenticating proxy. This option does not validate any identity headers or identify individual users. The proxy must protect
+all paths, including `/opds`, `/docs`, `/redoc` and `/openapi.json`. The allowed host check, `api.allow_changes`, the
+`X-Requested-With: bdnex` header and the Origin check for changes still apply. The proxy must pass `Host` and `Origin` unchanged.
+An allowed host name alone cannot authenticate a request.
 
 ## Endpoints
 

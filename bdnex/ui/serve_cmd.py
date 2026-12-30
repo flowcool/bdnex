@@ -71,9 +71,22 @@ def run(argv: list[str]) -> int:
     password = os.environ.get(args.password_env) or settings.api.password
     username = os.environ.get("BDNEX_USER") or settings.api.username
     if host not in LOCAL_HOSTS and not (token or password):
-        print(f"Listening on {host} would show your library to the network: set api.password (or $BDNEX_PASSWORD) "
-              "or api.token in the configuration, or listen on 127.0.0.1.", file=sys.stderr)
-        return 2
+        if not settings.api.external_auth:
+            print(f"Listening on {host} would show your library to the network: set api.password (or $BDNEX_PASSWORD) "
+                  "or api.token in the configuration, or listen on 127.0.0.1.", file=sys.stderr)
+            return 2
+        missing = []
+        if not settings.api.behind_proxy:
+            missing.append("api.behind_proxy: true")
+        if not settings.api.allowed_hosts:
+            missing.append("a non-empty api.allowed_hosts")
+        if missing:
+            print("Without a password or token on a network address, api.external_auth requires " + " and ".join(missing) + ".", file=sys.stderr)
+            return 2
+    if settings.api.external_auth and not (token or password):
+        settings.api.host = host  # the Host guard must use the actual listener, even when --host overrides the file
+        print("WARNING: api.external_auth is enabled without a password or token. Anyone who can reach this port directly has full access. "
+              "Make it reachable only by the authenticating proxy.", file=sys.stderr)
     allow = args.allow_changes or settings.api.allow_changes
     print(f"bdnex serving the library on http://{host}:{port}/  (API documentation: /docs)  "
           + ("[changes allowed]" if allow else "[read-only: add --allow-changes (or api.allow_changes: true) to run tasks and edit]") + ("  [token required]" if token else "")

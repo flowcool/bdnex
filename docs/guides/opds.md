@@ -6,6 +6,7 @@ and download the ones you want to read, or read them page by page without downlo
 The address is the one you open bdnex at, with `/opds` at the end, for example `http://192.168.1.20:8787/opds`. User name and password
 are the ones of the bdnex login (`api.username` / `api.password`). Reading apps log in with a user name and password, so a server that
 only has an `api.token` cannot be used from them.
+With [external authentication](api.md#external-authentication) and no bdnex login, the app must be able to authenticate at the proxy.
 
 ## KOReader
 

@@ -59,6 +59,18 @@ def test_a_preview_shows_the_change_and_writes_nothing(env, conf):
     assert conf.read_text() == before and settings.write.pdf == "convert"
 
 
+def test_external_auth_is_only_editable_in_the_configuration_file(env, conf):
+    settings, book, album = env
+    web = client(settings, allow_changes=True)
+    before = conf.read_text()
+    external = option(web, "api.external_auth")
+    assert external["value"] is False and external["default"] is False and external["editable"] is False
+    for preview in (True, False):
+        refused = change(web, preview=preview, **{"api.external_auth": True})
+        assert refused.status_code == 400 and "configuration file" in refused.json()["detail"]
+    assert conf.read_text() == before
+
+
 def test_a_real_change_edits_the_file_in_place_keeps_comments_makes_a_backup_and_applies_at_once(env, conf):
     settings, book, album = env
     web = client(settings, allow_changes=True)

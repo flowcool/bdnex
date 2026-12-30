@@ -112,13 +112,14 @@ cover:
   redraw_after_picture: false           # true: clear the terminal and redraw the whole screen when a real picture is closed; try it if pictures stay on screen
 
 api:
-  host: 127.0.0.1                       # `bdnex serve` listens here; anything but this machine needs a token
+  host: 127.0.0.1                       # `bdnex serve` listens here; a network address needs a password, a token or external_auth
   port: 8765
   token: null                           # when set, requests must send `Authorization: Bearer <token>`
   username: bdnex                       # the login of the web page, with `password`
   session_hours: 168                    # how long a browser stays logged in (the page has a login form and a log out)
   behind_proxy: false                   # true behind your own reverse proxy: the client is the last `X-Forwarded-For` address (the one your proxy added)
   allowed_hosts: []                     # names the server answers to (the `Host` header): empty = localhost names while it listens on 127.0.0.1, any name otherwise; a DNS-rebinding page is refused
+  external_auth: false                  # true only if an authenticating proxy is the sole way to reach this port; needs behind_proxy and allowed_hosts without a login on a network address
   password: null                        # when set, the web page asks for `username` and this password (HTTP Basic: use HTTPS beyond your LAN)
   allow_changes: false                  # true: the web page can run jobs and change the library (see the docs)
   check_updates: true                   # the web page asks GitHub (one plain request, at most every hour) whether a newer release exists and says so under the version; false: no request

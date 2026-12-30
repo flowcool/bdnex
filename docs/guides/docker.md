@@ -206,6 +206,25 @@ labels shown in `compose.yaml` (router, entrypoint, TLS, port 8765). The proxy m
 page refuses a change that comes from another site. You can also let the proxy do the login (Traefik's `basicauth`
 middleware) and keep the page's own as a second lock.
 
+### Use the proxy's login only
+
+If your proxy authenticates every request to bdnex, edit `/config/bdnex.yaml`, for example:
+
+```yaml
+api:
+  host: 0.0.0.0
+  external_auth: true
+  behind_proxy: true
+  allowed_hosts: [bdnex.example.org, 127.0.0.1]  # public name and the container's health check
+```
+
+Remove the `ports:` section from the bdnex service in `compose.yaml`. On a dedicated Docker network shared only by bdnex
+and your authenticating proxy, set the proxy's upstream to `http://bdnex:8765` and protect all paths with its authentication
+middleware. In the bdnex service's `environment`, replace the `BDNEX_PASSWORD` line with `BDNEX_PASSWORD: ""` (the supplied
+compose file otherwise requires a password). Leave `api.password` and `api.token` unset in the configuration. Recreate the
+container with `docker compose up -d`. The start warning reminds you that anyone who can reach port 8765 directly has full
+access. Keep that port accessible only to the proxy. See [External authentication](api.md#external-authentication).
+
 ```{important}
 A page that answers **"this name is not one the server answers to"** reached bdnex, but its name is not in `api.allowed_hosts`.
 Write the name as the browser shows it, without `https://` or a trailing `/`, then `docker compose restart bdnex`.
