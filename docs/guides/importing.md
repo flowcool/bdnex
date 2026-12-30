@@ -67,6 +67,8 @@ of the library: `bdnex check` lists them (skipped, duplicate or never seen) and 
    raises the score and a different one caps it below *strong*. A second try uses the series and
    volume alone (`Loup Noir 5`): authors, years or a collection in the file name are not in the
    album's name. Those matches never count as strong.
+   For a name such as `Loup Noir T05`, bdnex keeps proposals with the same series name and volume even if the album has a long title.
+   When the series name and volume give the better score, that score is at most 89 and bdnex asks for confirmation.
    **The file's own tags help.** A file that already has a `ComicInfo.xml` (inside a CBZ or CBR, or attached to a PDF, where `write.pdf: tag` puts it) is read first. If its `Web` field is the
    address of a Bédéthèque album page (bdnex writes it, and so do other tools that took it from the site), that album
    is the first choice with a score of 100, whatever the file is called, **provided it is in the album list** (an

@@ -842,6 +842,23 @@ class Bedetheque:
         hits = process.extract(query, [c.name for c in index], scorer=fuzz.ratio, limit=limit)
         return [(index[pos], score) for _, score, pos in hits]
 
+    def series_volume_candidates(self, name: str, volume: int, limit: int) -> list[tuple[Candidate, float]]:
+        # A long album title can put the right volume below every short title in the series.
+        words, _ = sitemap.query_tokens(name)
+        postings = self._word_index()
+        pool = min((postings[word] for word in words if word in postings), key=len, default=())
+        series_words = re.findall(r"[a-z0-9]+", sitemap.fold(name))
+        index = self._load_index()
+        hits = []
+        for pos in pool:
+            cand = index[pos]
+            if cand.volume is None or not self._has_volume(cand, [volume]):
+                continue
+            series = parser.partial_album_info(cand).series
+            if series and re.findall(r"[a-z0-9]+", sitemap.fold(series.name)) == series_words:
+                hits.append((cand, self._score(words, cand)))
+        return sorted(hits, key=lambda hit: hit[1], reverse=True)[:limit]
+
     def albums_of_series(self, key: str) -> list[Candidate]:
         """The albums of a series (its key is ``partial_info(...).series.source_id``), from the album list alone: the series is the start of
         the address (``BD-Bob-Morane-03-Lombard-Tome-7-...``). No page is read, so it is only as good as the addresses are: an album

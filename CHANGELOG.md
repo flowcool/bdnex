@@ -24,6 +24,8 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **Better proposals for files named after their series and volume.** bdnex can find the wanted volume even when the album title is long.
+  A score raised by the series name and volume alone is capped at 89 and asks for confirmation.
 - **An album's popup shows what a file's card shows.** The file's cover beside the album's, each with its caption, the heart, the read mark, **Read** (closing the reader comes back to the album),
   how the file was linked with its scores, and **Open the file's card**, where the match is confirmed or changed. An album with several files has them on each file. Both windows now draw these with the same code.
 - **Fixed: a file the watch imported no longer says "link: manual".** Its import score is written under the path it had in the import folder, and was lost once the file was put in the holding folder

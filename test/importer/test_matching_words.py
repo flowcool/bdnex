@@ -3,7 +3,7 @@
 import pytest
 
 from bdnex.importer.bedetheque import Bedetheque, sitemap
-from bdnex.importer.matching import (NO_VOLUME_CAP, find_matches, VOLUME_MISMATCH_CAP, queries_for, query_from_filename, rerank,
+from bdnex.importer.matching import (NO_VOLUME_CAP, SERIES_QUERY_CAP, find_matches, VOLUME_MISMATCH_CAP, queries_for, query_from_filename, rerank,
                                      series_queries, volumes_for)
 from bdnex.importer.source import Candidate
 from bdnex.library import Library
@@ -164,6 +164,108 @@ def source_with(*candidates):
     source = Bedetheque(Library(":memory:"), fetch=lambda url: b"", sleep=lambda s: None)
     source._index = list(candidates)
     return source
+
+
+def source_with_slugs(*slugs):
+    urls = [f"https://www.bedetheque.com/BD-{slug}-{i}.html" for i, slug in enumerate(slugs, 1)]
+    return source_with(*(Candidate(str(i), url, sitemap.normalise_slug(url), sitemap.volume_from_url(url))
+                         for i, url in enumerate(urls, 1)))
+
+
+@pytest.mark.parametrize("filename,right,other,first", [
+    ("Tough Vol 16.cbz", ("Tough-Tome-16-Retrouvailles-inesperees",),
+     tuple(f"Tough-INT{n:02}" for n in range(1, 7)), True),
+    ("Crazy Zoo T01.cbz", ("Crazy-Zoo-Tome-1-La-fuite-des-animaux",),
+     tuple(f"Crazy-Zoo-Tome-{n}" for n in range(2, 6)), True),
+    ("Akira Tome 07.cbz", ("Akira-Tome-7-Le-retour-de-la-cite", "Akira-Tome-7-Sur-les-ruines-de-la-ville"),
+     tuple(f"Akira-Tome-{n}" for n in range(10, 52)), False),
+])
+def test_series_and_volume_without_an_album_title(filename, right, other, first):
+    matches = find_matches(source_with_slugs(*right, *other), filename, limit=5)
+    if first:
+        assert matches[0].candidate.source_id == "1"
+        assert matches[0].score == SERIES_QUERY_CAP
+    else:
+        assert any(m.candidate.volume == 7 for m in matches)
+
+
+def test_series_only_evidence_keeps_title_numbers_and_asks_even_without_a_margin():
+    source = source_with_slugs("Cycle-2-Tome-1-La-grande-traversee-de-la-foret", "Cycle-2-Tome-2",
+                               "Cycle-3-Tome-1-Dans-la-poussiere-et-les-cendres")
+    source.min_margin = 0
+    best, *other = find_matches(source, "Cycle 2 T01.cbz")
+    assert best.candidate.source_id == "1" and best.score == SERIES_QUERY_CAP and best.doubt
+    assert all(m.score < SERIES_QUERY_CAP for m in other)
+
+
+def test_a_tight_cut_keeps_the_best_title_and_the_best_edition_of_the_wanted_volume():
+    series = "Aventure-des-trois-capitaines"
+    source = source_with_slugs(f"{series}-Tome-1-Le-grand-voyage-dans-les-sables", f"{series}-Tome-1-Voyage-dans-les-sables",
+                               f"{series}-Tome-1-Voyage", *(f"{name}-Tome-1-{series}" for name in "XYZ"))
+    title_match, series_match = find_matches(source, "Aventure des trois capitaines T01.cbz", limit=2)
+    assert title_match.candidate.source_id in {"4", "5", "6"} and title_match.score >= 90
+    assert series_match.candidate.source_id == "3" and series_match.score == SERIES_QUERY_CAP
+
+
+def test_a_volume_found_only_by_its_series_stays_capped_even_with_a_short_title():
+    series = "Aventure-des-trois-capitaines"
+    source = source_with_slugs(f"{series}-Tome-1-Aventure", *(f"{name}-Tome-1-{series}" for name in "XYZ"))
+    title_match, series_match = find_matches(source, "Aventure des trois capitaines T01.cbz", limit=2)
+    assert title_match.score == 100
+    assert series_match.candidate.source_id == "1"
+    assert series_match.base_score > SERIES_QUERY_CAP
+    assert series_match.score == series_match.ceiling == SERIES_QUERY_CAP
+
+
+def test_an_edition_already_ranked_second_keeps_its_place_in_a_tight_cut():
+    series = "Aventure-des-trois-capitaines"
+    source = source_with_slugs(f"{series}-Tome-1-Aventure", f"{series}-Tome-1-Le-grand-voyage-dans-les-sables", f"X-Tome-1-{series}")
+    title_match, series_match = find_matches(source, "Aventure des trois capitaines T01.cbz", limit=2)
+    assert title_match.candidate.source_id == "3" and series_match.candidate.source_id == "1"
+    assert series_match.score > SERIES_QUERY_CAP
+
+
+def test_a_reserved_volume_keeps_its_best_title_score_when_several_queries_found_it():
+    right = Candidate("1", "u1", "dune 1 voyage", 1)
+
+    class Source:
+        def candidates(self, query, limit=2):
+            if query == "Dune 1":
+                return [(right, 70.0), (Candidate("2", "u2", "dune", 1), 100.0)]
+            return [(Candidate(f"{query}-{n}", "u3", "dune", 1), 100.0) for n in range(2)]
+
+        def series_volume_candidates(self, name, volume, limit):
+            return [(right, 70.0)]
+
+    matches = find_matches(Source(), "Folder/Dune T01 (Author).cbz", limit=2)
+    assert matches[1].candidate is right and matches[1].base_score == 70.0
+    assert matches[1].score == SERIES_QUERY_CAP
+
+
+@pytest.mark.parametrize("limit,expected", [(0, 0), (1, 0), (2, 1), (3, 2)])
+def test_the_cut_reserves_only_the_room_left_after_the_first_choice(limit, expected):
+    series = "Aventure-des-trois-capitaines"
+    source = source_with_slugs(*(f"{series}-Tome-1-Voyage-{name}" for name in
+                                ("court", "plus-long", "long-vers-le-soleil", "tres-long-sur-les-oceans", "autour-des-sept-mondes-et-des-etoiles")),
+                               *(f"{name}-Tome-1-{series}" for name in "XYZ"))
+    matches = find_matches(source, "Aventure des trois capitaines T01.cbz", limit=limit)
+    assert len(matches) == limit
+    if limit:
+        assert matches[0].candidate.source_id in {"6", "7", "8"}
+        assert sum(int(m.candidate.source_id) <= 5 for m in matches) == expected
+
+
+@pytest.mark.parametrize("suffix", ["(spécial)", "(HS2)", "(intégrale)"])
+def test_a_special_does_not_reserve_an_ordinary_volume(suffix):
+    source = source_with_slugs("Dune-Tome-1-Le-grand-voyage-dans-les-sables",
+                               *(f"Dune-Tome-{n}" for n in range(2, 6)))
+    assert all(m.candidate.volume != 1 for m in find_matches(source, f"Dune T01 {suffix}.cbz", limit=2))
+
+
+def test_a_bare_number_can_belong_to_the_title():
+    source = source_with_slugs("La-Legende-des-20-siecles-Tome-1-Le-commencement")
+    (match,) = find_matches(source, "La Légende des 20 siècles.cbz")
+    assert match.title_number and match.ceiling > VOLUME_MISMATCH_CAP
 
 
 def test_a_file_that_names_its_album_matches_it_first(tmp_path):

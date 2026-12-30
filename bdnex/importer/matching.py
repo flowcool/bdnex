@@ -456,10 +456,13 @@ def find_matches(source, path: str, limit: int = 5) -> list[Match]:
     above :data:`SERIES_QUERY_CAP` since nothing confirms the title.
     """
     best: dict[str, tuple] = {}  # source_id -> (candidate, best score, found by a series query)
-    integral_file = asks_for_integral(os.path.splitext(os.path.basename(path))[0])
+    stem = os.path.splitext(os.path.basename(path))[0]
+    integral_file = asks_for_integral(stem)
+    query = query_from_filename(path)
+    volume = explicit_volume(path)
     embedded = _embedded_of(source, path) or {}  # {}: looked at, nothing there (not read twice)
     named, extra = embedded_hint(source, path, embedded)
-    title_numbers, _ = numeric_title(query_from_filename(path).lower().split())
+    title_numbers, _ = numeric_title(query.lower().split())
     by_number = getattr(source, "numeric_title_candidates", None)
     if title_numbers and by_number:  # a title made of numbers (14-18, 666) has no word to look an album up by
         for cand, score in by_number(title_numbers, limit=limit * 4):
@@ -477,9 +480,24 @@ def find_matches(source, path: str, limit: int = 5) -> list[Match]:
     series_only = {sid for sid, (_, _, by_series) in best.items() if by_series}
     ranked = sorted(((c, sc) for c, sc, _ in best.values()), key=lambda hit: hit[1], reverse=True)
     hits = ranked[:limit + 3]
-    matches = rerank(query_from_filename(path), hits, volumes_for(path), source,  # volumes are read from the file name only
-                     integral=integral_file, integral_numbered=integral_file and explicit_volume(path) is None,
-                     languages=languages_named(os.path.splitext(os.path.basename(path))[0]), bare_numbers=explicit_volume(path) is None)
+    series_hits = {}
+    by_volume = getattr(source, "series_volume_candidates", None)
+    series_name, _, last = query.rpartition(" ")
+    if by_volume and series_name and volume is not None and small_number(last) == volume and not integral_file:
+        from bdnex.importer.confirm import SPECIAL
+
+        if not SPECIAL.search(_spaced(stem)) and not asks_for_hors_serie(stem):
+            series_hits = {cand.source_id: (cand, score) for cand, score in by_volume(series_name, volume, limit)
+                           if not is_integral(cand)}
+            shortlisted = {cand.source_id for cand, _ in hits}
+            for sid, (cand, score) in series_hits.items():
+                if sid not in shortlisted:
+                    hits.append((cand, best[sid][1] if sid in best else score))
+                    if sid not in best:
+                        series_only.add(sid)
+    matches = rerank(query, hits, [volume] if volume is not None else volumes_for(path), source,  # volumes are read from the file name only
+                     integral=integral_file, integral_numbered=integral_file and volume is None,
+                     languages=languages_named(stem), bare_numbers=volume is None)
     matches = [replace(m, score=min(TITLE_TAIL_FLOOR, m.ceiling), parts=(*m.parts, f"the address ends with the file's whole title: at least {TITLE_TAIL_FLOOR:g}"))
                if m.score < TITLE_TAIL_FLOOR and m.candidate.source_id not in series_only and title_tail(path, m.candidate) else m for m in matches]
     matches = [replace(m, score=min(m.score, SERIES_QUERY_CAP), ceiling=min(m.ceiling, SERIES_QUERY_CAP),
@@ -489,6 +507,14 @@ def find_matches(source, path: str, limit: int = 5) -> list[Match]:
     facts_of = getattr(source, "facts_of", None)
     if facts_of is not None:
         matches = adjust_by_facts(matches, path, embedded, facts_of, source)
+    if series_hits:
+        # A series and volume can identify a proposal without confirming its title or edition.
+        matches = [replace(m, score=min(m.ceiling, SERIES_QUERY_CAP), ceiling=min(m.ceiling, SERIES_QUERY_CAP),
+                           parts=(*m.parts, f"the series name and volume agree: at most {SERIES_QUERY_CAP:g}"),
+                           doubt="the file names the series and volume without the album title")
+                   if m.candidate.source_id in series_hits and m.score < min(m.ceiling, SERIES_QUERY_CAP) else m
+                   for m in matches]
+        matches = sorted(matches, key=lambda m: m.score, reverse=True)
     before_model = {m.candidate.source_id: m.score for m in matches}
     word_order = sorted(matches, key=lambda m: m.score, reverse=True)
     matches = adjust_by_text_model(matches, path, source)
@@ -496,6 +522,18 @@ def find_matches(source, path: str, limit: int = 5) -> list[Match]:
     matches = _doubts(source, path, matches, embedded, named, margins=before_model)
     if named is not None:  # the file itself names its album: that is the first choice, whatever the file name says
         matches = [Match(named, 100.0, 100.0)] + [m for m in matches if m.candidate.source_id != named.source_id]
+    if series_hits and limit > 1:
+        # Keep the first choice and leave room for editions of the wanted volume.
+        reserved = set([m.candidate.source_id for m in matches[1:] if m.candidate.source_id in series_hits][:limit - 1])
+        others = limit - len(reserved)
+        kept = []
+        for match in matches:
+            if match.candidate.source_id in reserved:
+                kept.append(match)
+            elif others:
+                kept.append(match)
+                others -= 1
+        return kept
     return matches[:limit]
 
 
