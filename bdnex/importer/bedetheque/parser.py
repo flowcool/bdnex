@@ -348,8 +348,8 @@ def parse_series_page(html: str) -> Optional[str]:
     node = soup.find(id="full-commentaire")
     if node is not None and node.get("value"):
         return node.attrs["value"]
-    node = soup.find(attrs={"itemprop": "description"})
-    return node.get_text(" ", strip=True) if node is not None else None
+    node = soup.find("p", class_="bdt-sh-resume") or soup.find(attrs={"itemprop": "description"})  # the class: the layout of 2026
+    return (node.get_text(" ", strip=True) or None) if node is not None else None
 
 
 META_KEYS = ("description", "keywords", "author", "category")
@@ -586,9 +586,7 @@ def build_album_info(fields: dict[str, Any], series_url: Optional[str] = None,
     published = _parse_date(fields.get("Dépot_légal"))
 
     summary = fields.get("description")
-    if series_abstract and summary:
-        summary = f"{series_abstract}\n {summary}"
-    elif series_abstract:
+    if not summary:  # the album's own text wins; the series' text is only a stand-in (it stays on the series' record)
         summary = series_abstract
 
     credits: dict[str, list[str]] = {}
